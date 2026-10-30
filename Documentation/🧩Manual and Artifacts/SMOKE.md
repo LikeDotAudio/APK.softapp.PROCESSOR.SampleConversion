@@ -12,4 +12,4 @@ Is `PROCESSOR.SampleConversion` deployed? Written by `.apk.scripts/smoke.py` fro
 
 Re-run: `python3 .apk.scripts/smoke.py PODS/POD.THIN/Softapps/PROCESSOR/PROCESSOR.SampleConversion`
 
-<!-- smoke:sig afce0b22ac31 since 2026-10-30 12:51 EDT -->
+<!-- smoke:sig 35157af4945f since 2026-10-30 12:51 EDT -->

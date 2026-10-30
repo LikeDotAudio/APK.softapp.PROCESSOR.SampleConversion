@@ -14,11 +14,11 @@
 ## ⚙️ Repository Overview
 A standalone Git repository, mounted as a submodule at `PODS/POD.THIN/Softapps/PROCESSOR/PROCESSOR.SampleConversion` in the APK.audio monorepo.
 
-The whole program is `src/main.rs` (one binary, ~100 lines). It does no DSP itself: every conversion is delegated to the system `ffmpeg`.
+The whole program is `src/main.rs` (one binary, ~190 lines with its tests). It does no DSP itself: every conversion is delegated to the system `ffmpeg`.
 
 | File | What it is |
 |---|---|
-| `src/main.rs` | The binary: parse the job manifest, run `ffmpeg` per job under `rayon`, print one JSON status line per job |
+| `src/main.rs` | The binary: parse the job manifest, build each job's `ffmpeg` arguments (`ffmpeg_args`), run them under `rayon`, print one JSON status line per job (built with `serde_json`), plus 4 unit tests |
 | `Cargo.toml` | Crate `Sample_Conversion_rs` (edition 2024); depends on `rayon`, `serde`, `serde_json` |
 | `display.json` | The OS shell's display entry (`kind: "rust"`, `autostart: false`) |
 
@@ -33,6 +33,7 @@ The single argument is a path to a JSON array of jobs:
     "target_format": "FLAC",
     "target_channels": "Mono",
     "target_sample_rate": "48000",
+    "target_bit_depth": "24",
     "metadata": { "artist": "APK" }
   }
 ]
@@ -42,19 +43,20 @@ The single argument is a path to a JSON array of jobs:
 |---|---|---|
 | `target_channels` | `"Mono"` / `"Stereo"`; anything else keeps the source layout | `-ac 1` / `-ac 2` |
 | `target_sample_rate` | any rate string; `"Preserve"` leaves it alone | `-ar <rate> -af aresample=resampler=soxr` |
-| `target_format` | `"FLAC"`; anything else becomes 24-bit PCM | `-c:a flac` / `-c:a pcm_s24le` |
-| `metadata` | optional map; written **only** for FLAC targets | `-metadata k=v` per entry |
+| `target_format` | `"FLAC"`; anything else is PCM | `-c:a flac` / `-c:a pcm_…` |
+| `target_bit_depth` | optional `"16"` / `"24"` / `"32f"`; absent or `"Preserve"` → 24-bit PCM, source depth for FLAC | PCM: `pcm_s16le` / `pcm_s24le` / `pcm_f32le`; FLAC: `-sample_fmt s16`, or `s32` + `-bits_per_raw_sample 24` (FLAC has no float, so `32f` is 24) |
+| `metadata` | optional map; written for every format (Vorbis comments in FLAC, LIST/INFO in WAV) | `-metadata k=v` per entry |
 
-The container of a non-FLAC target is whatever `ffmpeg` infers from the `target_path` extension. There is no bit-depth choice (non-FLAC output is always 24-bit) and no BWF chunk writing.
+The container of a non-FLAC target is whatever `ffmpeg` infers from the `target_path` extension. There is no BWF chunk writing.
 
 ### Output (stdout)
 ```
-Starting <n> conversion jobs...
-{"status": "success", "file": "<target_path>"}
-{"status": "error", "file": "<target_path>", "error": "<ffmpeg stderr>"}
-{"status": "complete"}
+{"status":"start","total":<n>}
+{"file":"<target_path>","status":"success"}
+{"error":"<ffmpeg stderr, one line>","file":"<target_path>","status":"error"}
+{"status":"complete"}
 ```
-One status line per job, in completion order, then `complete`. A failed job does not stop the batch. A missing argument or an unreadable/unparseable manifest exits with code 1 before any job runs.
+Every stdout line is a JSON object built with `serde_json` (keys in alphabetical order), so a quote or backslash in a path or an ffmpeg error cannot break it. One status line per job, in completion order, then `complete`. A failed job does not stop the batch. A missing argument or an unreadable/unparseable manifest exits with code 1 before any job runs.
 
 ---
 
@@ -65,10 +67,11 @@ One status line per job, in completion order, then `complete`. A failed job does
 
 ```bash
 cargo build --release
-./target/release/Sample_Conversion_rs jobs.json
+cargo test
+<target>/release/Sample_Conversion_rs jobs.json   # <target> = the root target/ inside the monorepo
 ```
 
-There are no tests. Nothing in the monorepo currently calls this binary (no caller writes a job manifest); it is a standalone tool.
+`cargo test` runs 4 unit tests (argument building and status-line escaping). Nothing in the monorepo currently calls this binary (no caller writes a job manifest); it is a standalone tool.
 
 ---
 

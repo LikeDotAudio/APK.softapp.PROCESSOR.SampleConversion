@@ -6,8 +6,9 @@
   "subGroup": "DSP Core",
   "kind": "rust",
   "class": "execution",
-  "entry": "APK:Softapps/PROCESSOR/PROCESSOR.SampleConversion/src/main.rs",
+  "entry": "Cargo.toml",
   "description": "Rust batch converter: runs a JSON list of jobs through ffmpeg in parallel (channels, soxr sample-rate conversion, FLAC or 16/24/32f PCM, tags) and streams one JSON status line per job.",
   "topic": "APK.audio/Gui/Display/SampleConversion_Engine",
-  "autostart": false
+  "autostart": false,
+  "tech": "rust"
 }

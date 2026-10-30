@@ -77,10 +77,14 @@ cargo test
 
 ## 🏛 Philosophy
 
-* **Delegate the codec, own the batch.** The program never touches a sample: channel matrixing, resampling and encoding are all `ffmpeg` arguments (`src/main.rs`, the `Command::new("ffmpeg")` block). What it owns is the fan-out — `jobs.par_iter()` uses every core.
-* **One bad file never stops the batch.** Each job reports `success` or `error` on its own line and the loop carries on; only a broken manifest aborts the run (`src/main.rs`, `match cmd.output()`).
+* **Delegate the codec, own the batch.** The program never touches a sample: channel matrixing, resampling and encoding are all `ffmpeg` arguments (`src/main.rs`, `ffmpeg_args`). What it owns is the fan-out — `jobs.par_iter()` uses every core.
+* **One bad file never stops the batch.** Each job reports `success` or `error` on its own line and the loop carries on; only a broken manifest aborts the run (`src/main.rs`, `run_job`).
 * **Quality over speed when resampling.** Any rate change goes through the SoX resampler (`aresample=resampler=soxr`), never `ffmpeg`'s default.
-* **Machine-readable progress.** Status goes to stdout as one JSON object per line so a calling UI can follow along — the same streamed-lines idea the sibling `PROCESSOR.SampleAnalyzer` uses.
+* **Machine-readable progress.** Status goes to stdout as one `serde_json`-built object per line so a calling UI can follow along — the same streamed-lines idea the sibling `PROCESSOR.SampleAnalyzer` uses.
+
+---
+
+The wiki — [start here](Documentation/README.md): [PRINCIPLES](Documentation/%F0%9F%8F%9BPhilosophy/PRINCIPLES.md), [ARCHITECTURE](Documentation/%F0%9F%A7%A9Manual%20and%20Artifacts/ARCHITECTURE.md), [DELIVERY](Documentation/%F0%9F%8C%8DPublishing/DELIVERY.md).
 
 ---
 

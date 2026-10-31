@@ -6,7 +6,7 @@
 
 ```bash
 cd SRC && cargo build --release -p Sample_Conversion_rs   # → <target>/release/Sample_Conversion_rs
-bash SRC/check.sh                                        # worker 10 + library 4 (2026-10-30)
+bash SRC/check.sh                                        # worker 15 + library 4 (2026-10-31, `git archive HEAD` alone)
 ```
 
 Inside the APK.audio checkout `<target>` is the root `target/` (`cargo metadata` says where).
@@ -40,10 +40,10 @@ The files themselves:
 
 - **Root crate into SRC/ (CC-03, from the SDK/contracts audit)** — `Cargo.toml`, `src/` moved to `SRC/conversion/`, a member of the `SRC/` workspace; the root `Cargo.lock` is gone (one lock). Dockerfile COPYs only `SRC/`. Verified by `cargo test --workspace` and `docker build` of the worker image.
 - **display.json requires + describes the worker (WK-07, item 5)** — `requires: {plugins: [sample_conversion], services: [broker]}`; the description names the CLI and Worker-SAMPLE_CONVERSION; `entry: SRC/Cargo.toml`.
-- **SDK by tag** — `apk-plugin-runner` / `apkaudio-contracts` from APK.plugin.SDK `tag = "sdk-v0.5"`; git-excluded `SRC/.cargo/config.toml` and the Dockerfile's `--config` patch them to the checkout (the lexical-path workaround comment is gone); Cargo.lock refreshed (contracts 0.2.0, W01 handoff). Standalone needs the next SDK tag (owner).
+- **SDK by tag** — `apk-plugin-runner` / `apkaudio-contracts` from APK.plugin.SDK `tag = "sdk-v0.5"` at the time; git-excluded `SRC/.cargo/config.toml` and the Dockerfile's `--config` patch them to the checkout (the lexical-path workaround comment is gone); Cargo.lock refreshed (contracts 0.2.0, W01 handoff). Standalone needed the next SDK tag — since done: `sdk-v0.7`, no local patch ("The image builds from this repository alone", below).
 - **Job loop from the runner** — `run_job_agent` is `apk_plugin_runner::jobs::JobWorker`; the local `JobLane` / `Refused` / `busy` / `JOB_QUEUE` and the hand-built rumqttc session are deleted (their tests live in the runner now).
 - **Versioned answer + contract test (item 3)** — every answer carries `schema: 1` (`SCHEMA`); `the_answer_shape_is_pinned` holds the document and `result` keys.
-- **One local check (item 2)** — `SRC/check.sh` runs `cargo test --workspace --locked` (worker 10, library 4); the root CI verifies nothing on purpose.
+- **One local check (item 2)** — `SRC/check.sh` runs `cargo test --workspace --locked` (worker 10, library 4 then; 15 + 4 on 2026-10-31); the root CI verifies nothing on purpose.
 - **Health probe from the runner, not its source file** — `SRC/src/bin/apk-plugin-health.rs` is one line over `apk_plugin_runner::health_check()` (W02 foundation); the `[[bin]]` that compiled DISCOVERY.Engine's `RUNNER/src/bin/apk-plugin-health.rs` by path is gone. Verified by `bash SRC/check.sh` and `docker build`.
 - **The image builds from this repository alone** — `Docker/Dockerfile` copies only `SRC/` (compose `context: ../SRC`); the COPYs of `contracts/` and DISCOVERY.Engine's runner and every `--config patch` are gone. `SRC/Cargo.toml` takes runner and contracts by SDK tag (`sdk-v0.7` after the coordinator's repin; jobs arrived in `sdk-v0.6`); Cargo.lock now records those GitHub sources (no local patch). Verified by a compose build of `Docker/Dockerfile` with context `SRC/` and `cargo test --workspace` against GitHub.
 - **Audio by URL, worker side (owner's decision)** — `SRC/src/file_store.rs`: a job names `source_url` + `result_url` on the Storage-Portal file store (paths preferred, resolved against `file_store_origins` = `http://Storage-Portal`, under `file_store_path` = `/api/files/`, both in `SRC/config.ini`); the worker GETs, converts, PUTs and answers `result.url` — no audio on the bus. Any other host, `..`, query or missing `result_url` is refused before a fetch; a source over `max_job_bytes` is refused while reading. Inline `content_b64` stays for one release as a deprecated fallback (`result.deprecated`). `schema` 1 → 2. HTTP by `ureq` 2.12 (rustls, no redirects). 15 worker tests (a local HTTP store: fetch→convert→PUT, path form, refusals, 404, oversize). The Storage-Portal routes and the caller's switch are handoffs (DATABASE.server.SQL, SCANALYZER.Like.audio).

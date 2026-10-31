@@ -36,6 +36,7 @@ The files themselves:
 - Any caller of the CLI: nothing writes a job manifest. (The worker's caller is Scanalyzer's footer ⚙ Convert, `Web_Front/src/components/ConvertMenu.tsx`; it needs `Worker-SAMPLE_CONVERSION` up and the broker's WebSocket on :9001.)
 
 ## Delivered from the 2026-10-30 audit
+- **Audio off the bus** — Storage-Portal now serves `GET/PUT /api/files/sample_conversion/…` (DATABASE.server.SQL 9517184, retention 5490abf) and the Scanalyzer caller uses it (3567a51); the inline `content_b64` path stays deprecated for one release.
 
 - **Root crate into SRC/ (CC-03, from the SDK/contracts audit)** — `Cargo.toml`, `src/` moved to `SRC/conversion/`, a member of the `SRC/` workspace; the root `Cargo.lock` is gone (one lock). Dockerfile COPYs only `SRC/`. Verified by `cargo test --workspace` and `docker build` of the worker image.
 - **display.json requires + describes the worker (WK-07, item 5)** — `requires: {plugins: [sample_conversion], services: [broker]}`; the description names the CLI and Worker-SAMPLE_CONVERSION; `entry: SRC/Cargo.toml`.

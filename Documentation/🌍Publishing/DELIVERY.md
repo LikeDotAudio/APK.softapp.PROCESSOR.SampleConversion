@@ -14,7 +14,14 @@ Runtime needs `ffmpeg` built with `libsoxr` on `PATH`.
 
 ## Where it lands
 
-Nowhere, automatically. No workflow, image or script builds or runs this binary:
+The CLI binary lands nowhere, automatically: no workflow, image or script builds or runs it. The
+library runs in one image, the worker:
+
+| What | Built by | Lands |
+|---|---|---|
+| `SRC/` + `src/lib.rs` | `Docker/Dockerfile`, context the repo root (it links `contracts/` and `apk-plugin-runner`); `cargo build --release --locked`; the runtime stage installs Debian's `ffmpeg` | the **Worker-SAMPLE_CONVERSION** container (`worker-sample-conversion:local`, project `workers`, no port); after an edit, `docker compose -f PODS/POD.workers/Docker/docker-compose.yml up -d --build sample-conversion` |
+
+The files themselves:
 
 - The repo is a submodule at `PODS/POD.THIN/Softapps/PROCESSOR/PROCESSOR.SampleConversion`,
   also reachable as Scanalyzer's `Sample_Conversion_rs` symlink.
@@ -26,4 +33,4 @@ Nowhere, automatically. No workflow, image or script builds or runs this binary:
 ## Not automated
 
 - Building, testing and installing the binary.
-- Any caller: nothing writes a job manifest.
+- Any caller of the CLI: nothing writes a job manifest. (The worker has callers only once a page posts to `sample_conversion`.)

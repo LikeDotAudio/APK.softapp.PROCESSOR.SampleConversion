@@ -14,11 +14,14 @@
 ## ⚙️ Repository Overview
 A standalone Git repository, mounted as a submodule at `PODS/POD.THIN/Softapps/PROCESSOR/PROCESSOR.SampleConversion` in the APK.audio monorepo.
 
-The whole program is `src/main.rs` (one binary, ~190 lines with its tests). It does no DSP itself: every conversion is delegated to the system `ffmpeg`.
+The program is `src/lib.rs` (the job, its `ffmpeg` arguments, its status line) and `src/main.rs` (the batch CLI over it); `SRC/` runs the same library as a worker on the bus. It does no DSP itself: every conversion is delegated to the system `ffmpeg`.
 
 | File | What it is |
 |---|---|
-| `src/main.rs` | The binary: parse the job manifest, build each job's `ffmpeg` arguments (`ffmpeg_args`), run them under `rayon`, print one JSON status line per job (built with `serde_json`), plus 4 unit tests |
+| `src/lib.rs` | Library `sample_conversion`: `Job`, each job's `ffmpeg` arguments (`ffmpeg_args`), `run_job`, and the JSON status line (built with `serde_json`), plus 4 unit tests |
+| `src/main.rs` | The binary `Sample_Conversion_rs`: parse the job manifest and run every job under `rayon`, one status line each |
+| `SRC/` | The worker crate `apk-worker-sample-conversion`: one job from the bus through `ffmpeg_args`, on `apk-plugin-runner`, with its `config.ini` (section `[sample_conversion]`) |
+| `Docker/` | The worker stack: container `Worker-SAMPLE_CONVERSION` (ffmpeg in the image), project `workers`, no port |
 | `Cargo.toml` | Crate `Sample_Conversion_rs` (edition 2024); depends on `rayon`, `serde`, `serde_json` |
 | `display.json` | The OS shell's display entry (`kind: "rust"`, `autostart: false`) |
 
@@ -60,6 +63,32 @@ Every stdout line is a JSON object built with `serde_json` (keys in alphabetical
 
 ---
 
+### As a worker (`Worker-SAMPLE_CONVERSION`, POD.workers)
+
+The converter answers jobs on the bus (LOOSE-workers-convert-rest). A client subscribes to
+`APK.audio/System/Protocols/sample_conversion/incoming/result`, then publishes to
+`APK.audio/System/Protocols/sample_conversion/outgoing/job`:
+
+```json
+{"job_id": "<yours>", "filename": "kick.aif", "content_b64": "<the file's bytes>",
+ "target_format": "FLAC", "target_channels": "Mono", "target_sample_rate": "48000",
+ "target_bit_depth": "16", "metadata": {"artist": "APK"}}
+```
+
+The target fields are the manifest's, checked against the values the CLI knows (anything else is
+refused, so no field reaches ffmpeg as an option). The job never names a path: the file is staged
+in the container's `/tmp` tmpfs and removed before the answer. ffmpeg is run with the CLI's own
+`ffmpeg_args`, plus `-protocol_whitelist file -f <demuxer>` in front of `-i`, the demuxer forced
+from the file's extension (wav, aiff, flac, mp3, ogg, m4a, caf, w64 — nothing else is read). The
+answer carries the same `job_id`, `ok`, and `result: {filename, format, bytes, content_b64}`.
+Limits are in `SRC/config.ini`: 32 MiB in, 120 s of ffmpeg. Measured 2026-10-30: a 1 s mono WAV
+asked for as 48 kHz 24-bit stereo FLAC with an `artist` tag came back as exactly that (ffprobe).
+
+```bash
+docker compose -f PODS/POD.workers/Docker/docker-compose.yml up -d --build sample-conversion
+cargo test --manifest-path SRC/Cargo.toml        # guarded arguments, refused fields, a real conversion
+```
+
 ## 🚀 Usage & Integration
 * **Web Portal Entry**: none — `display.json` registers it as a `rust` execution engine with `autostart: false`; no page is served
 * **Remote Repository**: https://github.com/LikeDotAudio/APK.softapp.PROCESSOR.SampleConversion.git
@@ -71,14 +100,14 @@ cargo test
 <target>/release/Sample_Conversion_rs jobs.json   # <target> = the root target/ inside the monorepo
 ```
 
-`cargo test` runs 4 unit tests (argument building and status-line escaping). Nothing in the monorepo currently calls this binary (no caller writes a job manifest); it is a standalone tool.
+`cargo test` runs 4 unit tests (argument building and status-line escaping). Nothing in the monorepo calls the CLI binary (no caller writes a job manifest); the worker below is how a bench client reaches the converter.
 
 ---
 
 ## 🏛 Philosophy
 
-* **Delegate the codec, own the batch.** The program never touches a sample: channel matrixing, resampling and encoding are all `ffmpeg` arguments (`src/main.rs`, `ffmpeg_args`). What it owns is the fan-out — `jobs.par_iter()` uses every core.
-* **One bad file never stops the batch.** Each job reports `success` or `error` on its own line and the loop carries on; only a broken manifest aborts the run (`src/main.rs`, `run_job`).
+* **Delegate the codec, own the batch.** The program never touches a sample: channel matrixing, resampling and encoding are all `ffmpeg` arguments (`src/lib.rs`, `ffmpeg_args`). What it owns is the fan-out — `jobs.par_iter()` uses every core.
+* **One bad file never stops the batch.** Each job reports `success` or `error` on its own line and the loop carries on; only a broken manifest aborts the run (`src/lib.rs`, `run_job`).
 * **Quality over speed when resampling.** Any rate change goes through the SoX resampler (`aresample=resampler=soxr`), never `ffmpeg`'s default.
 * **Machine-readable progress.** Status goes to stdout as one `serde_json`-built object per line so a calling UI can follow along — the same streamed-lines idea the sibling `PROCESSOR.SampleAnalyzer` uses.
 

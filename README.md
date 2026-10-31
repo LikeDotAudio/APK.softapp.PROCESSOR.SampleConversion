@@ -14,16 +14,17 @@
 ## ⚙️ Repository Overview
 A standalone Git repository, mounted as a submodule at `PODS/POD.THIN/Softapps/PROCESSOR/PROCESSOR.SampleConversion` in the APK.audio monorepo.
 
-The program is `src/lib.rs` (the job, its `ffmpeg` arguments, its status line) and `src/main.rs` (the batch CLI over it); `SRC/` runs the same library as a worker on the bus. It does no DSP itself: every conversion is delegated to the system `ffmpeg`.
+The program is `SRC/conversion/src/lib.rs` (the job, its `ffmpeg` arguments, its status line) and `SRC/conversion/src/main.rs` (the batch CLI over it); `SRC/` runs the same library as a worker on the bus. It does no DSP itself: every conversion is delegated to the system `ffmpeg`.
 
 | File | What it is |
 |---|---|
-| `src/lib.rs` | Library `sample_conversion`: `Job`, each job's `ffmpeg` arguments (`ffmpeg_args`), `run_job`, and the JSON status line (built with `serde_json`), plus 4 unit tests |
-| `src/main.rs` | The binary `Sample_Conversion_rs`: parse the job manifest and run every job under `rayon`, one status line each |
+| `SRC/conversion/src/lib.rs` | Library `sample_conversion`: `Job`, each job's `ffmpeg` arguments (`ffmpeg_args`), `run_job`, and the JSON status line (built with `serde_json`), plus 4 unit tests |
+| `SRC/conversion/src/main.rs` | The binary `Sample_Conversion_rs`: parse the job manifest and run every job under `rayon`, one status line each |
 | `SRC/` | The worker crate `apk-worker-sample-conversion`: one job from the bus through `ffmpeg_args`, on `apk-plugin-runner`, with its `config.ini` (section `[sample_conversion]`) |
 | `Docker/` | The worker stack: container `Worker-SAMPLE_CONVERSION` (ffmpeg in the image), project `workers`, no port |
-| `Cargo.toml` | Crate `Sample_Conversion_rs` (edition 2024); depends on `rayon`, `serde`, `serde_json` |
-| `display.json` | The OS shell's display entry (`kind: "rust"`, `autostart: false`) |
+| `SRC/conversion/Cargo.toml` | Crate `Sample_Conversion_rs` (edition 2024); depends on `rayon`, `serde`, `serde_json`; a member of the `SRC/` workspace (it sat at the repository root until 2026-10-30) |
+| `SRC/check.sh` | Every check in one command: `cargo test --workspace --locked` in `SRC/` |
+| `display.json` | The OS shell's display entry (`kind: "rust"`, `autostart: false`, `entry: SRC/Cargo.toml`), describing the CLI and the worker, with `requires: {plugins: [sample_conversion], services: [broker]}` |
 
 ### The job manifest
 The single argument is a path to a JSON array of jobs:
@@ -86,7 +87,7 @@ asked for as 48 kHz 24-bit stereo FLAC with an `artist` tag came back as exactly
 
 ```bash
 docker compose -f PODS/POD.workers/Docker/docker-compose.yml up -d --build sample-conversion
-cargo test --manifest-path SRC/Cargo.toml        # guarded arguments, refused fields, a real conversion
+bash SRC/check.sh                                # guarded arguments, refused fields, a real conversion, the answer shape
 ```
 
 ## 🚀 Usage & Integration
@@ -100,14 +101,14 @@ cargo test
 <target>/release/Sample_Conversion_rs jobs.json   # <target> = the root target/ inside the monorepo
 ```
 
-`cargo test` runs 4 unit tests (argument building and status-line escaping). Nothing in the monorepo calls the CLI binary (no caller writes a job manifest); the worker below is how a bench client reaches the converter, and Scanalyzer's footer ⚙ Convert (`SCANALYZER.Like.audio/Web_Front/src/components/ConvertMenu.tsx`) is its client: the selected sample goes out as one job and comes back playable and downloadable.
+`cargo test -p Sample_Conversion_rs` (in `SRC/`) runs 4 unit tests (argument building and status-line escaping). Nothing in the monorepo calls the CLI binary (no caller writes a job manifest); the worker below is how a bench client reaches the converter, and Scanalyzer's footer ⚙ Convert (`SCANALYZER.Like.audio/Web_Front/src/components/ConvertMenu.tsx`) is its client: the selected sample goes out as one job and comes back playable and downloadable.
 
 ---
 
 ## 🏛 Philosophy
 
-* **Delegate the codec, own the batch.** The program never touches a sample: channel matrixing, resampling and encoding are all `ffmpeg` arguments (`src/lib.rs`, `ffmpeg_args`). What it owns is the fan-out — `jobs.par_iter()` uses every core.
-* **One bad file never stops the batch.** Each job reports `success` or `error` on its own line and the loop carries on; only a broken manifest aborts the run (`src/lib.rs`, `run_job`).
+* **Delegate the codec, own the batch.** The program never touches a sample: channel matrixing, resampling and encoding are all `ffmpeg` arguments (`SRC/conversion/src/lib.rs`, `ffmpeg_args`). What it owns is the fan-out — `jobs.par_iter()` uses every core.
+* **One bad file never stops the batch.** Each job reports `success` or `error` on its own line and the loop carries on; only a broken manifest aborts the run (`SRC/conversion/src/lib.rs`, `run_job`).
 * **Quality over speed when resampling.** Any rate change goes through the SoX resampler (`aresample=resampler=soxr`), never `ffmpeg`'s default.
 * **Machine-readable progress.** Status goes to stdout as one `serde_json`-built object per line so a calling UI can follow along — the same streamed-lines idea the sibling `PROCESSOR.SampleAnalyzer` uses.
 

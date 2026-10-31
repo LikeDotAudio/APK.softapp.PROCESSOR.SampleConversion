@@ -5,7 +5,7 @@
 ## Using it
 
 ```bash
-cargo build --release
+cd SRC && cargo build --release -p Sample_Conversion_rs
 <target>/release/Sample_Conversion_rs jobs.json
 ```
 
@@ -13,7 +13,7 @@ cargo build --release
 `target_channels`, `target_sample_rate`, optional `target_bit_depth` and `metadata`); the
 field-to-argument table is in the repo [README](../../README.md#the-job-manifest).
 
-## How it works — `src/main.rs` over `src/lib.rs`
+## How it works — `SRC/conversion/src/main.rs` over `SRC/conversion/src/lib.rs`
 
 1. **`main`** reads the one argument, parses it into `Vec<Job>` (`serde`), and exits 1 with a
    message on stderr if either step fails. It prints `{"status":"start","total":n}`.
@@ -28,8 +28,8 @@ field-to-argument table is in the repo [README](../../README.md#the-job-manifest
    parallel jobs never interleave.
 5. `{"status":"complete"}` closes the stream.
 
-`ffmpeg_args`, `run_job` and `status` are the library `sample_conversion` (`src/lib.rs`);
-`main` is the CLI over it, and `display.json` (`kind: "rust"`) still points at `src/main.rs`.
+`ffmpeg_args`, `run_job` and `status` are the library `sample_conversion` (`SRC/conversion/src/lib.rs`);
+`main` is the CLI over it, and `display.json` (`kind: "rust"`) points at `SRC/Cargo.toml`, the workspace of both.
 
 ## As a worker — `SRC/`
 
@@ -39,7 +39,7 @@ most), stages it as `in.<ext>` in a directory of the job's own in the temp dir, 
 `ffmpeg_args` with `-protocol_whitelist file -f <demuxer>` in front of `-i` (the demuxer forced by
 extension, so no playlist or concat demuxer is reachable), runs ffmpeg with a 120 s deadline,
 and answers on `…/incoming/result` with `{filename, format, bytes, content_b64}`. The directory
-is removed before the answer. The job runs on a thread of its own (`JobLane`), so the MQTT event loop keeps
+is removed before the answer. The job runs on the runner's job lane (`apk_plugin_runner::jobs::JobWorker`), so the MQTT event loop keeps
 pinging through a long job and the broker never drops the session mid-job; up to `JOB_QUEUE` (4)
 jobs wait behind the running one, and a job past that is answered at once with `ok: false`
 (busy) under its own `job_id`. `apk-plugin-runner` adds the retained `incoming/api` description,

@@ -5,8 +5,8 @@
 ## Build and test
 
 ```bash
-cargo build --release   # → <target>/release/Sample_Conversion_rs
-cargo test              # 4 unit tests (argument building, status-line escaping)
+cd SRC && cargo build --release -p Sample_Conversion_rs   # → <target>/release/Sample_Conversion_rs
+bash SRC/check.sh                                        # worker 10 + library 4 (2026-10-30)
 ```
 
 Inside the APK.audio checkout `<target>` is the root `target/` (`cargo metadata` says where).
@@ -19,7 +19,7 @@ library runs in one image, the worker:
 
 | What | Built by | Lands |
 |---|---|---|
-| `SRC/` + `src/lib.rs` | `Docker/Dockerfile`, context the repo root (it links `contracts/` and `apk-plugin-runner`); `cargo build --release --locked`; the runtime stage installs Debian's `ffmpeg` | the **Worker-SAMPLE_CONVERSION** container (`worker-sample-conversion:local`, project `workers`, no port); after an edit, `docker compose -f PODS/POD.workers/Docker/docker-compose.yml up -d --build sample-conversion` |
+| `SRC/` (worker + `conversion/`) | `Docker/Dockerfile`, context the repo root (SDK by tag `sdk-v0.5`, patched with `--config` to the checkout's runner and contracts); `cargo build --release --locked`; the runtime stage installs Debian's `ffmpeg` | the **Worker-SAMPLE_CONVERSION** container (`worker-sample-conversion:local`, project `workers`, no port); after an edit, `docker compose -f PODS/POD.workers/Docker/docker-compose.yml up -d --build sample-conversion` |
 
 The files themselves:
 
@@ -34,3 +34,12 @@ The files themselves:
 
 - Building, testing and installing the binary.
 - Any caller of the CLI: nothing writes a job manifest. (The worker's caller is Scanalyzer's footer ⚙ Convert, `Web_Front/src/components/ConvertMenu.tsx`; it needs `Worker-SAMPLE_CONVERSION` up and the broker's WebSocket on :9001.)
+
+## Delivered from the 2026-10-30 audit
+
+- **Root crate into SRC/ (CC-03, from the SDK/contracts audit)** — `Cargo.toml`, `src/` moved to `SRC/conversion/`, a member of the `SRC/` workspace; the root `Cargo.lock` is gone (one lock). Dockerfile COPYs only `SRC/`. Verified by `cargo test --workspace` and `docker build` of the worker image.
+- **display.json requires + describes the worker (WK-07, item 5)** — `requires: {plugins: [sample_conversion], services: [broker]}`; the description names the CLI and Worker-SAMPLE_CONVERSION; `entry: SRC/Cargo.toml`.
+- **SDK by tag** — `apk-plugin-runner` / `apkaudio-contracts` from APK.plugin.SDK `tag = "sdk-v0.5"`; git-excluded `SRC/.cargo/config.toml` and the Dockerfile's `--config` patch them to the checkout (the lexical-path workaround comment is gone); Cargo.lock refreshed (contracts 0.2.0, W01 handoff). Standalone needs the next SDK tag (owner).
+- **Job loop from the runner** — `run_job_agent` is `apk_plugin_runner::jobs::JobWorker`; the local `JobLane` / `Refused` / `busy` / `JOB_QUEUE` and the hand-built rumqttc session are deleted (their tests live in the runner now).
+- **Versioned answer + contract test (item 3)** — every answer carries `schema: 1` (`SCHEMA`); `the_answer_shape_is_pinned` holds the document and `result` keys.
+- **One local check (item 2)** — `SRC/check.sh` runs `cargo test --workspace --locked` (worker 10, library 4); the root CI verifies nothing on purpose.

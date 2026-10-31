@@ -1,14 +1,22 @@
 {
   "id": "SampleConversion_Engine",
   "name": "Sample Conversion Engine",
-  "icon": "\ud83c\udf9b\ufe0f",
+  "icon": "🎛️",
   "group": "Scanalyzer",
   "subGroup": "DSP Core",
   "kind": "rust",
   "class": "execution",
-  "entry": "Cargo.toml",
-  "description": "Rust batch converter: runs a JSON list of jobs through ffmpeg in parallel (channels, soxr sample-rate conversion, FLAC or 16/24/32f PCM, tags) and streams one JSON status line per job.",
+  "entry": "SRC/Cargo.toml",
+  "description": "Sample converter: a Rust batch CLI (SRC/conversion, a JSON list of jobs through ffmpeg in parallel — channels, soxr sample-rate conversion, FLAC or 16/24/32f PCM, tags) and the worker Worker-SAMPLE_CONVERSION, which converts one posted file per job on APK.audio/System/Protocols/sample_conversion/outgoing/job and answers on .../incoming/result. Its caller is Scanalyzer's ⚙ Convert.",
   "topic": "APK.audio/Gui/Display/SampleConversion_Engine",
   "autostart": false,
-  "tech": "rust"
+  "tech": "rust",
+  "requires": {
+    "plugins": [
+      "sample_conversion"
+    ],
+    "services": [
+      "broker"
+    ]
+  }
 }

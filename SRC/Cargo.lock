@@ -29,19 +29,18 @@ dependencies = [
 
 [[package]]
 name = "apk-worker-sample-conversion"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "Sample_Conversion_rs",
  "apk-plugin-runner",
  "apkaudio-contracts",
  "base64",
- "rumqttc",
  "serde_json",
 ]
 
 [[package]]
 name = "apkaudio-contracts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regress",
  "serde",

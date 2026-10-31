@@ -28,9 +28,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use apkaudio_contracts::baremetal_io;
 use base64::Engine as _;
-use rumqttc::{Client, Event, MqttOptions, Packet, QoS};
 use sample_conversion::{Job, ffmpeg_args};
 use serde_json::{Value, json};
 
@@ -39,6 +37,13 @@ pub const MODULE: &str = "sample_conversion";
 
 /// The tool the result came from, for a reader that listens to several.
 pub const TOOL: &str = "PROCESSOR.SampleConversion";
+
+/// The version of the job/result documents: `{schema, job_id, tool, ok,
+/// result: {filename, format, bytes, content_b64}, error, elapsed_ms}`. It rises
+/// with any key a caller relies on; `the_answer_shape_is_pinned` holds it.
+/// (The runner's `busy` answer, sent when four jobs already wait, is the
+/// shared shape without `schema`.)
+pub const SCHEMA: u64 = 1;
 
 /// The compiled-in config, the same text the runner publishes at `/config`.
 pub const CONFIG_INI: &str = include_str!("../config.ini");
@@ -125,6 +130,7 @@ pub fn handle_job(payload: &[u8], limits: Limits) -> Value {
     };
     match convert(&job, limits) {
         Ok(result) => json!({
+            "schema": SCHEMA,
             "job_id": job_id,
             "tool": TOOL,
             "ok": true,
@@ -243,6 +249,7 @@ fn run_ffmpeg(args: &[String], timeout: Duration) -> Result<(), String> {
 
 fn failure(job_id: Value, error: &str, started: Instant) -> Value {
     json!({
+        "schema": SCHEMA,
         "job_id": job_id,
         "tool": TOOL,
         "ok": false,
@@ -279,134 +286,27 @@ pub fn probe_wav() -> Vec<u8> {
     out
 }
 
-/// The job loop. Blocking; the runner starts it on its own thread and exits
-/// the process if it ever returns, so Docker restarts the container.
+/// The job loop: the runner's (`apk_plugin_runner::jobs::JobWorker`) — its
+/// own session, subscribed on every ConnAck, the job on a lane thread off the
+/// session thread so pings keep coming however long ffmpeg runs
+/// (LOOSE-worker-keepalive-long-job), `busy` past four waiting jobs. Blocking;
+/// returns only when the job thread dies, and the runner then exits so Docker
+/// restarts the container.
 pub fn run_job_agent(host: &str, port: u16) {
-    let (job_topic, _) = baremetal_io::module_job(MODULE).expect("sample_conversion is a legal module token");
-    let (result_topic, retain) =
-        baremetal_io::module_result(MODULE).expect("sample_conversion is a legal module token");
     let limits = Limits::from_ini(CONFIG_INI);
-
-    let client_id = format!("apk-worker-{MODULE}-{}", std::process::id());
-    let mut options = MqttOptions::new(client_id, host, port);
-    options.set_keep_alive(Duration::from_secs(30));
     // In: base64 audio, a third larger than the file. Out: the converted file,
     // which 32-bit float can make twice the input — so the ceiling is sized for that.
     let ceiling = limits.max_job_bytes * 2 / 3 * 4 + 64 * 1024;
-    options.set_max_packet_size(ceiling, ceiling);
-    if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
-        options.set_credentials(username, password);
-    }
-
-    let (client, mut connection) = Client::new(options, 32);
-    // The job runs on a thread of its own, never on this one: rumqttc only
-    // pings while `connection` is polled, and a job that held this loop past
-    // 1.5x the keep-alive had the broker drop the session mid-job
-    // (LOOSE-worker-keepalive-long-job).
-    let answers = client.clone();
-    let result_leaf = result_topic.clone();
-    let lane = JobLane::start(
-        move |payload| handle_job(payload, limits),
-        move |answer| {
-            println!(
-                "🧰 [{MODULE}] job {} → ok={} {} bytes ({} ms) {}",
-                answer["job_id"], answer["ok"], answer["result"]["bytes"], answer["elapsed_ms"], answer["error"]
-            );
-            // Blocking is fine here: the event loop drains the request queue.
-            let _ = answers.publish(result_leaf.clone(), QoS::AtLeastOnce, retain, answer.to_string());
-        },
-    );
-    println!("🧰 [{MODULE}] worker listening on {job_topic}, answering on {result_topic}");
-    for event in connection.iter() {
-        // Every event, ping responses included, is progress — and with the
-        // job off this thread, pings keep coming however long the job runs.
-        apk_plugin_runner::tick();
-        match event {
-            Ok(Event::Incoming(Packet::ConnAck(_))) => {
-                let _ = client.try_subscribe(job_topic.clone(), QoS::AtLeastOnce);
-            }
-            Ok(Event::Incoming(Packet::Publish(p))) if p.topic == job_topic => match lane.offer(p.payload.to_vec()) {
-                Ok(()) => {}
-                Err(Refused::Busy(answer)) => {
-                    let _ = client.try_publish(result_topic.clone(), QoS::AtLeastOnce, retain, answer.to_string());
-                }
-                Err(Refused::Gone) => {
-                    // The job thread died (a panic in a decoder): return, and
-                    // the runner exits the process so Docker restarts it.
-                    eprintln!("⚠️ [{MODULE}] the job thread is gone; exiting");
-                    return;
-                }
-            },
-            Ok(_) => {}
-            Err(e) => {
-                eprintln!("⚠️ [{MODULE}] broker session: {e}; retrying");
-                std::thread::sleep(Duration::from_secs(2));
-            }
-        }
-    }
-}
-
-/// Jobs that may wait behind the one running before a new one is refused.
-pub const JOB_QUEUE: usize = 4;
-
-/// Why [`JobLane::offer`] did not take a job.
-#[derive(Debug)]
-pub enum Refused {
-    /// [`JOB_QUEUE`] jobs already wait: the answer to send now, under the
-    /// job's own `job_id` when it had one, so the caller is not left waiting.
-    Busy(Value),
-    /// The job thread has ended.
-    Gone,
-}
-
-/// One thread that runs jobs in turn, fed without ever blocking the feeder.
-pub struct JobLane {
-    jobs: std::sync::mpsc::SyncSender<Vec<u8>>,
-}
-
-impl JobLane {
-    /// Start the job thread: each job goes through `run`, and its answer to
-    /// `answer`, one at a time in arrival order.
-    pub fn start(
-        run: impl Fn(&[u8]) -> Value + Send + 'static,
-        answer: impl Fn(Value) + Send + 'static,
-    ) -> Self {
-        let (jobs, queue) = std::sync::mpsc::sync_channel::<Vec<u8>>(JOB_QUEUE);
-        std::thread::Builder::new()
-            .name(format!("{MODULE}-job"))
-            .spawn(move || {
-                for payload in queue {
-                    answer(run(&payload));
-                }
-            })
-            .expect("the job thread starts");
-        JobLane { jobs }
-    }
-
-    /// Hand a job to the job thread. Returns at once, whatever is running.
-    pub fn offer(&self, payload: Vec<u8>) -> Result<(), Refused> {
-        use std::sync::mpsc::TrySendError;
-        match self.jobs.try_send(payload) {
-            Ok(()) => Ok(()),
-            Err(TrySendError::Full(payload)) => Err(Refused::Busy(busy(&payload))),
-            Err(TrySendError::Disconnected(_)) => Err(Refused::Gone),
-        }
-    }
-}
-
-/// The answer to a job refused because the queue is full.
-fn busy(payload: &[u8]) -> Value {
-    let started = Instant::now();
-    let job_id = serde_json::from_slice::<Value>(payload)
-        .ok()
-        .and_then(|job| job.get("job_id").filter(|id| id.as_str().is_some_and(|s| !s.is_empty())).cloned())
-        .unwrap_or(Value::Null);
-    failure(job_id, &format!("the worker is busy ({JOB_QUEUE} jobs already wait); send the job again later"), started)
+    apk_plugin_runner::jobs::JobWorker::new(MODULE, TOOL, move |payload: &[u8]| handle_job(payload, limits))
+        .max_packet(ceiling)
+        .describe(|a| format!("ok={} {} bytes ({} ms) {}", a["ok"], a["result"]["bytes"], a["elapsed_ms"], a["error"]))
+        .run(host, port);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use apkaudio_contracts::baremetal_io;
 
     const LIMITS: Limits = Limits { max_job_bytes: 1 << 22, timeout: Duration::from_secs(60) };
 
@@ -530,48 +430,25 @@ mod tests {
         assert!(!retain);
     }
 
+    /// The answer's shape, for callers (Scanalyzer's ⚙ Convert). Change it on
+    /// purpose, together with [`SCHEMA`].
     #[test]
-    fn a_long_job_never_holds_up_the_feeder() {
-        let (done_tx, done_rx) = std::sync::mpsc::channel();
-        let (running_tx, running_rx) = std::sync::mpsc::channel();
-        let lane = JobLane::start(
-            move |payload| {
-                let _ = running_tx.send(());
-                std::thread::sleep(Duration::from_millis(400));
-                json!({ "job_id": String::from_utf8_lossy(payload) })
-            },
-            move |answer| done_tx.send(answer).unwrap(),
-        );
-        lane.offer(b"j0".to_vec()).expect("queued");
-        running_rx.recv_timeout(Duration::from_secs(5)).expect("the job started");
-        let t = Instant::now();
-        // One running, JOB_QUEUE waiting, one more refused — all at once.
-        for i in 1..=JOB_QUEUE {
-            lane.offer(format!("j{i}").into_bytes()).expect("queued");
+    fn the_answer_shape_is_pinned() {
+        let keys = |v: &Value| {
+            let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+            k.sort();
+            k
+        };
+        let bad = handle_job(b"{}", LIMITS);
+        assert_eq!(keys(&bad), ["elapsed_ms", "error", "job_id", "ok", "result", "schema", "tool"]);
+        assert_eq!(bad["schema"], SCHEMA);
+        assert_eq!(SCHEMA, 1);
+        if !ffmpeg_present() {
+            return;
         }
-        let refused = lane.offer(br#"{"job_id":"late"}"#.to_vec());
-        assert!(t.elapsed() < Duration::from_millis(200), "offer waited on the job: {:?}", t.elapsed());
-        match refused {
-            Err(Refused::Busy(a)) => {
-                assert_eq!(a["job_id"], "late");
-                assert_eq!(a["ok"], false);
-            }
-            other => panic!("expected busy, got {other:?}"),
-        }
-        assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)).unwrap()["job_id"], "j0");
-    }
-
-    #[test]
-    fn a_dead_job_thread_is_reported_not_hidden() {
-        let lane = JobLane::start(|_| panic!("decoder blew up"), |_| {});
-        lane.offer(b"x".to_vec()).expect("first is queued");
-        let t = Instant::now();
-        loop {
-            if let Err(Refused::Gone) = lane.offer(b"x".to_vec()) {
-                break;
-            }
-            assert!(t.elapsed() < Duration::from_secs(5), "never saw the thread go");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let out = handle_job(&job(json!({"job_id": "s", "filename": "t.wav", "content_b64": b64(&probe_wav())})), LIMITS);
+        assert_eq!(out["ok"], true, "{out}");
+        assert_eq!(keys(&out), ["elapsed_ms", "error", "job_id", "ok", "result", "schema", "tool"]);
+        assert_eq!(keys(&out["result"]), ["bytes", "content_b64", "filename", "format"]);
     }
 }

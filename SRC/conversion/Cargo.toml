@@ -5,7 +5,9 @@ edition = "2024"
 
 # The library is the job and its ffmpeg arguments, shared by the batch CLI
 # below and the worker in SRC/ (LOOSE-workers-convert-rest). Named in snake
-# case; the package keeps its historical name.
+# case; the package keeps its historical name. It sat at the repository root
+# until the 2026-10-30 audit (CC-03); it is a member of the SRC/ workspace now,
+# one Cargo.lock for both.
 [lib]
 name = "sample_conversion"
 path = "src/lib.rs"

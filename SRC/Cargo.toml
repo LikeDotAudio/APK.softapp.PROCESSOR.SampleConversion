@@ -3,22 +3,26 @@
 #
 # Owns: the container entry point that answers `outgoing/job` with
 # `incoming/result` by converting one posted audio file with
-# `sample_conversion::ffmpeg_args` — the library one directory up that the
-# batch CLI runs too, linked by path.
+# `sample_conversion::ffmpeg_args` — the library in `conversion/` that the
+# batch CLI runs too, linked by path (a member of this workspace).
 #
 # BUILT ON apk-plugin-runner, the crate every THICK plugin links: it publishes
 # the config, the last will, the self-test door and the retained `incoming/api`
-# description; this crate adds only the job loop.
+# description, and runs the job loop (`apk_plugin_runner::jobs::JobWorker`);
+# this crate adds only the handler.
 #
 # ITS OWN WORKSPACE: a worker builds its own image, so a broken worker never
 # fails the plugin build and the reverse.
 #
-# CONTRACTS BY THE SAME LEXICAL PATH THE RUNNER USES
-# (`…/NODE.BareMetal/SRC/contracts/rust`), or cargo sees two
-# apkaudio-contracts packages and refuses the build.
+# THE SDK BY TAG, like every THICK plugin (2026-10-30 audit): runner and
+# contracts come from APK.plugin.SDK `sdk-v0.5`. In the monorepo,
+# `.cargo/config.toml` beside this file (kept out of git by .git/info/exclude)
+# patches both to the checkout, and the Dockerfile passes the same entries as
+# `--config`. A standalone clone builds once the next SDK tag carries
+# `apk_plugin_runner::jobs` (publishing a tag is the owner's).
 [package]
 name = "apk-worker-sample-conversion"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 [workspace]
@@ -28,18 +32,18 @@ name = "apk_worker_sample_conversion"
 path = "src/lib.rs"
 
 [dependencies]
-apk-plugin-runner = { path = "../../../../../POD.THICK/DISCOVERY.Engine/SRC/RUNNER" }
-apkaudio-contracts = { path = "../../../../../POD.THICK/NODE.BareMetal/SRC/contracts/rust" }
-Sample_Conversion_rs = { path = ".." }
+apk-plugin-runner = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.5" }
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.5" }
+Sample_Conversion_rs = { path = "conversion" }
 base64 = "0.22"
-rumqttc = "0.24"
 serde_json = "1"
 
 [[bin]]
 name = "apk-worker-sample-conversion"
 path = "src/bin/apk-worker-sample-conversion.rs"
 
-# The runner's health probe, compiled from the runner's own source file.
+# The runner's health probe, compiled from the runner's own source file —
+# until the runner exposes it as a function (handoff to DISCOVERY.Engine).
 [[bin]]
 name = "apk-plugin-health"
 path = "../../../../../POD.THICK/DISCOVERY.Engine/SRC/RUNNER/src/bin/apk-plugin-health.rs"

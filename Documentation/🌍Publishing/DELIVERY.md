@@ -33,4 +33,4 @@ The files themselves:
 ## Not automated
 
 - Building, testing and installing the binary.
-- Any caller of the CLI: nothing writes a job manifest. (The worker has callers only once a page posts to `sample_conversion`.)
+- Any caller of the CLI: nothing writes a job manifest. (The worker's caller is Scanalyzer's footer ⚙ Convert, `Web_Front/src/components/ConvertMenu.tsx`; it needs `Worker-SAMPLE_CONVERSION` up and the broker's WebSocket on :9001.)

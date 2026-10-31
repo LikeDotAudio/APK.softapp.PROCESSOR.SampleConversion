@@ -100,7 +100,7 @@ cargo test
 <target>/release/Sample_Conversion_rs jobs.json   # <target> = the root target/ inside the monorepo
 ```
 
-`cargo test` runs 4 unit tests (argument building and status-line escaping). Nothing in the monorepo calls the CLI binary (no caller writes a job manifest); the worker below is how a bench client reaches the converter.
+`cargo test` runs 4 unit tests (argument building and status-line escaping). Nothing in the monorepo calls the CLI binary (no caller writes a job manifest); the worker below is how a bench client reaches the converter, and Scanalyzer's footer ⚙ Convert (`SCANALYZER.Like.audio/Web_Front/src/components/ConvertMenu.tsx`) is its client: the selected sample goes out as one job and comes back playable and downloadable.
 
 ---
 

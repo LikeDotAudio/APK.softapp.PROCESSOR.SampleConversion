@@ -43,3 +43,4 @@ The files themselves:
 - **Job loop from the runner** — `run_job_agent` is `apk_plugin_runner::jobs::JobWorker`; the local `JobLane` / `Refused` / `busy` / `JOB_QUEUE` and the hand-built rumqttc session are deleted (their tests live in the runner now).
 - **Versioned answer + contract test (item 3)** — every answer carries `schema: 1` (`SCHEMA`); `the_answer_shape_is_pinned` holds the document and `result` keys.
 - **One local check (item 2)** — `SRC/check.sh` runs `cargo test --workspace --locked` (worker 10, library 4); the root CI verifies nothing on purpose.
+- **Health probe from the runner, not its source file** — `SRC/src/bin/apk-plugin-health.rs` is one line over `apk_plugin_runner::health_check()` (W02 foundation); the `[[bin]]` that compiled DISCOVERY.Engine's `RUNNER/src/bin/apk-plugin-health.rs` by path is gone. Verified by `bash SRC/check.sh` and `docker build`.

@@ -37,6 +37,8 @@ apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", t
 Sample_Conversion_rs = { path = "conversion" }
 base64 = "0.22"
 serde_json = "1"
+# The file store (Storage-Portal) by URL: blocking HTTP(S), rustls, no async runtime.
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
 
 [[bin]]
 name = "apk-worker-sample-conversion"

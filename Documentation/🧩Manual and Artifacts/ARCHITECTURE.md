@@ -34,11 +34,14 @@ field-to-argument table is in the repo [README](../../README.md#the-job-manifest
 ## As a worker — `SRC/`
 
 `SRC/src/lib.rs` `handle_job` takes one job from `APK.audio/System/Protocols/sample_conversion/outgoing/job`:
-it checks the target fields against the values the CLI knows, decodes `content_b64` (32 MiB at
-most), stages it as `in.<ext>` in a directory of the job's own in the temp dir, builds the CLI's
+it checks the target fields against the values the CLI knows, GETs `source_url` from the
+Storage-Portal file store (`file_store::FileStore`: only `file_store_origins` + `file_store_path`,
+a bare path resolved in-network; 32 MiB at most) — or, deprecated for one release, decodes
+`content_b64` — stages it as `in.<ext>` in a directory of the job's own in the temp dir, builds the CLI's
 `ffmpeg_args` with `-protocol_whitelist file -f <demuxer>` in front of `-i` (the demuxer forced by
 extension, so no playlist or concat demuxer is reachable), runs ffmpeg with a 120 s deadline,
-and answers on `…/incoming/result` with `{filename, format, bytes, content_b64}`. The directory
+PUTs the result to `result_url` and answers on `…/incoming/result` with `{filename, format, bytes,
+url}` (`schema: 2`; the deprecated inline job gets `{…, content_b64, deprecated}`). The directory
 is removed before the answer. The job runs on the runner's job lane (`apk_plugin_runner::jobs::JobWorker`), so the MQTT event loop keeps
 pinging through a long job and the broker never drops the session mid-job; up to `JOB_QUEUE` (4)
 jobs wait behind the running one, and a job past that is answered at once with `ok: false`

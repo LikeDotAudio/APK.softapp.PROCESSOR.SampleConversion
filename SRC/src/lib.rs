@@ -8,8 +8,15 @@
 //! ```
 //!
 //! ONE JOB IN, ONE RESULT OUT, MATCHED BY `job_id`. Neither leaf retains (see
-//! `contracts/rust/src/baremetal_io.rs`). The job carries one audio file and
-//! the CLI's target fields; the result carries the converted file.
+//! `contracts/rust/src/baremetal_io.rs`). The job names one audio file and
+//! the CLI's target fields; the result names the converted file.
+//!
+//! THE AUDIO TRAVELS BY URL, NOT OVER THE BUS (owner's decision 2026-10-30):
+//! the job gives `source_url` and `result_url` on the Storage-Portal file
+//! store; the worker GETs the one, converts, PUTs the other and answers with
+//! `result.url` ([`file_store`]). The inline `content_b64` in and out is kept
+//! for ONE RELEASE as a deprecated fallback: it still works, and its answer
+//! says `result.deprecated`.
 //!
 //! THE JOB NEVER NAMES A PATH. The CLI's manifest names `source_path` and
 //! `target_path` on the operator's own disk; here both are made up inside a
@@ -20,6 +27,7 @@
 //! list — so a posted playlist or concat script cannot make ffmpeg open a URL
 //! or another file.
 
+pub mod file_store;
 pub mod self_test;
 
 use std::collections::BTreeMap;
@@ -29,6 +37,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use file_store::FileStore;
 use sample_conversion::{Job, ffmpeg_args};
 use serde_json::{Value, json};
 
@@ -39,11 +48,16 @@ pub const MODULE: &str = "sample_conversion";
 pub const TOOL: &str = "PROCESSOR.SampleConversion";
 
 /// The version of the job/result documents: `{schema, job_id, tool, ok,
-/// result: {filename, format, bytes, content_b64}, error, elapsed_ms}`. It rises
+/// result: {filename, format, bytes, url}, error, elapsed_ms}` — or, for the
+/// deprecated inline job, `result: {filename, format, bytes, content_b64,
+/// deprecated}`. 2 since the file store (1 had only the inline form). It rises
 /// with any key a caller relies on; `the_answer_shape_is_pinned` holds it.
 /// (The runner's `busy` answer, sent when four jobs already wait, is the
 /// shared shape without `schema`.)
-pub const SCHEMA: u64 = 1;
+pub const SCHEMA: u64 = 2;
+
+/// What a deprecated inline answer says, so a caller's log names the change.
+pub const INLINE_DEPRECATED: &str = "content_b64 in a job is deprecated and goes in the next release: post source_url + result_url on the Storage-Portal file store";
 
 /// The compiled-in config, the same text the runner publishes at `/config`.
 pub const CONFIG_INI: &str = include_str!("../config.ini");
@@ -118,6 +132,11 @@ impl Drop for JobDir {
 /// a malformed job gets `ok: false` and an `error`, with its `job_id` when it
 /// had one, so the caller waiting on that id is not left waiting forever.
 pub fn handle_job(payload: &[u8], limits: Limits) -> Value {
+    handle_job_with(payload, limits, &FileStore::from_ini(CONFIG_INI, MODULE, limits.timeout))
+}
+
+/// [`handle_job`] against a given file store (the tests point it at a local server).
+pub fn handle_job_with(payload: &[u8], limits: Limits, store: &FileStore) -> Value {
     let started = Instant::now();
     let job: Value = match serde_json::from_slice(payload) {
         Ok(v @ Value::Object(_)) => v,
@@ -128,7 +147,7 @@ pub fn handle_job(payload: &[u8], limits: Limits) -> Value {
         Some(Value::String(s)) if !s.is_empty() => Value::String(s.clone()),
         _ => return failure(Value::Null, "the job has no job_id", started),
     };
-    match convert(&job, limits) {
+    match convert(&job, limits, store) {
         Ok(result) => json!({
             "schema": SCHEMA,
             "job_id": job_id,
@@ -142,8 +161,15 @@ pub fn handle_job(payload: &[u8], limits: Limits) -> Value {
     }
 }
 
-fn convert(job: &Value, limits: Limits) -> Result<Value, String> {
-    let filename = job.get("filename").and_then(Value::as_str).unwrap_or("");
+fn convert(job: &Value, limits: Limits, store: &FileStore) -> Result<Value, String> {
+    let source_url = job.get("source_url").and_then(Value::as_str);
+    let result_url = job.get("result_url").and_then(Value::as_str);
+    // The filename (it picks the demuxer) is the job's, or the source URL's last segment.
+    let filename = job
+        .get("filename")
+        .and_then(Value::as_str)
+        .or_else(|| source_url.and_then(|u| u.rsplit('/').next()))
+        .unwrap_or("");
     let ext = filename.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     let demuxer = demuxer_for(&ext)
         .ok_or_else(|| format!("filename {filename:?} has no audio extension this worker reads (wav, aiff, flac, mp3, ogg, m4a, caf, w64)"))?;
@@ -165,15 +191,25 @@ fn convert(job: &Value, limits: Limits) -> Result<Value, String> {
         }
     }
 
-    let bytes = match job.get("content_b64") {
-        Some(Value::String(b)) => base64::engine::general_purpose::STANDARD
-            .decode(b.trim())
-            .map_err(|e| format!("content_b64 does not decode: {e}"))?,
-        _ => return Err("the job carries no content_b64 (audio is bytes, never text)".into()),
+    let bytes = match (source_url, job.get("content_b64")) {
+        (Some(src), _) => {
+            let dst = result_url.ok_or("a job with source_url names result_url too (where the converted file goes)")?;
+            // Both checked before anything is fetched: a job that could not be answered is not started.
+            store.check(src)?;
+            store.check(dst)?;
+            store.fetch(src, limits.max_job_bytes)?
+        }
+        (None, Some(Value::String(b))) => {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(b.trim())
+                .map_err(|e| format!("content_b64 does not decode: {e}"))?;
+            if bytes.len() > limits.max_job_bytes {
+                return Err(format!("the audio is {} bytes; this worker takes at most {}", bytes.len(), limits.max_job_bytes));
+            }
+            bytes
+        }
+        _ => return Err("the job names no source_url (with result_url) — nor the deprecated content_b64".into()),
     };
-    if bytes.len() > limits.max_job_bytes {
-        return Err(format!("the audio is {} bytes; this worker takes at most {}", bytes.len(), limits.max_job_bytes));
-    }
 
     let dir = JobDir::new().map_err(|e| format!("no scratch directory for the job: {e}"))?;
     let source = dir.0.join(format!("in.{ext}"));
@@ -195,11 +231,18 @@ fn convert(job: &Value, limits: Limits) -> Result<Value, String> {
 
     let out = std::fs::read(&target).map_err(|e| format!("ffmpeg wrote no output: {e}"))?;
     let stem = filename.rsplit(['/', '\\']).next().unwrap_or("").rsplit_once('.').map_or("converted", |(s, _)| s);
+    let name = format!("{stem}.{out_ext}");
+    if let (Some(_), Some(dst)) = (source_url, result_url) {
+        let mime = if out_ext == "flac" { "audio/flac" } else { "audio/wav" };
+        store.put(dst, &out, mime)?;
+        return Ok(json!({"filename": name, "format": target_format, "bytes": out.len(), "url": dst}));
+    }
     Ok(json!({
-        "filename": format!("{stem}.{out_ext}"),
+        "filename": name,
         "format": target_format,
         "bytes": out.len(),
         "content_b64": base64::engine::general_purpose::STANDARD.encode(&out),
+        "deprecated": INLINE_DEPRECATED,
     }))
 }
 
@@ -294,10 +337,11 @@ pub fn probe_wav() -> Vec<u8> {
 /// restarts the container.
 pub fn run_job_agent(host: &str, port: u16) {
     let limits = Limits::from_ini(CONFIG_INI);
+    let store = FileStore::from_ini(CONFIG_INI, MODULE, limits.timeout);
     // In: base64 audio, a third larger than the file. Out: the converted file,
     // which 32-bit float can make twice the input — so the ceiling is sized for that.
     let ceiling = limits.max_job_bytes * 2 / 3 * 4 + 64 * 1024;
-    apk_plugin_runner::jobs::JobWorker::new(MODULE, TOOL, move |payload: &[u8]| handle_job(payload, limits))
+    apk_plugin_runner::jobs::JobWorker::new(MODULE, TOOL, move |payload: &[u8]| handle_job_with(payload, limits, &store))
         .max_packet(ceiling)
         .describe(|a| format!("ok={} {} bytes ({} ms) {}", a["ok"], a["result"]["bytes"], a["elapsed_ms"], a["error"]))
         .run(host, port);
@@ -442,13 +486,145 @@ mod tests {
         let bad = handle_job(b"{}", LIMITS);
         assert_eq!(keys(&bad), ["elapsed_ms", "error", "job_id", "ok", "result", "schema", "tool"]);
         assert_eq!(bad["schema"], SCHEMA);
-        assert_eq!(SCHEMA, 1);
+        assert_eq!(SCHEMA, 2);
         if !ffmpeg_present() {
             return;
         }
+        // The deprecated inline form: still answered, and it says so.
         let out = handle_job(&job(json!({"job_id": "s", "filename": "t.wav", "content_b64": b64(&probe_wav())})), LIMITS);
         assert_eq!(out["ok"], true, "{out}");
         assert_eq!(keys(&out), ["elapsed_ms", "error", "job_id", "ok", "result", "schema", "tool"]);
-        assert_eq!(keys(&out["result"]), ["bytes", "content_b64", "filename", "format"]);
+        assert_eq!(keys(&out["result"]), ["bytes", "content_b64", "deprecated", "filename", "format"]);
+        assert_eq!(out["result"]["deprecated"], INLINE_DEPRECATED);
+        // The file-store form.
+        let srv = Store::start(vec![("/api/files/sc/in.wav".into(), probe_wav())]);
+        let out = handle_job_with(&job(json!({"job_id": "u", "source_url": srv.url("/api/files/sc/in.wav"),
+            "result_url": srv.url("/api/files/sc/out.wav")})), LIMITS, &srv.store());
+        assert_eq!(out["ok"], true, "{out}");
+        assert_eq!(keys(&out["result"]), ["bytes", "filename", "format", "url"]);
+        // Paths, the preferred form: resolved against the store's origin, echoed as given.
+        let out = handle_job_with(&job(json!({"job_id": "p", "source_url": "/api/files/sc/in.wav",
+            "result_url": "/api/files/sc/p.flac", "target_format": "FLAC"})), LIMITS, &srv.store());
+        assert_eq!(out["ok"], true, "{out}");
+        assert_eq!(out["result"]["url"], "/api/files/sc/p.flac");
+        assert!(srv.put.lock().unwrap().iter().any(|(p, b)| p == "/api/files/sc/p.flac" && b.starts_with(b"fLaC")));
+    }
+
+    /// A one-thread HTTP/1.1 file store: GET serves `files`, PUT records into
+    /// `put`. Enough of Storage-Portal's file routes for the worker's side.
+    struct Store {
+        base: String,
+        put: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>,
+    }
+
+    impl Store {
+        fn start(files: Vec<(String, Vec<u8>)>) -> Self {
+            use std::io::{BufRead, BufReader, Read, Write};
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let put = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let sink = put.clone();
+            std::thread::spawn(move || {
+                for conn in listener.incoming().flatten() {
+                    let mut reader = BufReader::new(conn.try_clone().unwrap());
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).is_err() {
+                        continue;
+                    }
+                    let mut parts = line.split_whitespace();
+                    let (method, path) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("").to_string());
+                    let mut length = 0usize;
+                    loop {
+                        let mut h = String::new();
+                        if reader.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" {
+                            break;
+                        }
+                        if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+                            length = v.trim().parse().unwrap_or(0);
+                        }
+                    }
+                    let mut conn = conn;
+                    let reply = |conn: &mut std::net::TcpStream, code: &str, body: &[u8]| {
+                        let _ = write!(conn, "HTTP/1.1 {code}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                        let _ = conn.write_all(body);
+                    };
+                    match method.as_str() {
+                        "GET" => match files.iter().find(|(p, _)| *p == path) {
+                            Some((_, body)) => reply(&mut conn, "200 OK", body),
+                            None => reply(&mut conn, "404 Not Found", b""),
+                        },
+                        "PUT" => {
+                            let mut body = vec![0; length];
+                            let _ = reader.read_exact(&mut body);
+                            sink.lock().unwrap().push((path, body));
+                            reply(&mut conn, "201 Created", b"");
+                        }
+                        _ => reply(&mut conn, "405 Method Not Allowed", b""),
+                    }
+                }
+            });
+            Store { base, put }
+        }
+        fn url(&self, path: &str) -> String {
+            format!("{}{path}", self.base)
+        }
+        fn store(&self) -> file_store::FileStore {
+            file_store::FileStore { origins: vec![self.base.clone()], path: "/api/files/".into(), timeout: Duration::from_secs(10) }
+        }
+    }
+
+    #[test]
+    fn a_url_job_fetches_converts_and_puts_the_result() {
+        if !ffmpeg_present() {
+            return;
+        }
+        let srv = Store::start(vec![("/api/files/sc/j1/tone.wav".into(), probe_wav())]);
+        let out = handle_job_with(
+            &job(json!({"job_id": "j1", "source_url": srv.url("/api/files/sc/j1/tone.wav"),
+                "result_url": srv.url("/api/files/sc/j1/tone.flac"), "target_format": "FLAC"})),
+            LIMITS,
+            &srv.store(),
+        );
+        assert_eq!(out["ok"], true, "{out}");
+        assert_eq!(out["result"]["url"], srv.url("/api/files/sc/j1/tone.flac"));
+        assert_eq!(out["result"]["filename"], "tone.flac");
+        assert!(out["result"].get("content_b64").is_none(), "no audio on the bus");
+        let put = srv.put.lock().unwrap();
+        assert_eq!(put.len(), 1);
+        assert_eq!(put[0].0, "/api/files/sc/j1/tone.flac");
+        assert!(put[0].1.starts_with(b"fLaC"));
+        assert_eq!(out["result"]["bytes"].as_u64(), Some(put[0].1.len() as u64));
+    }
+
+    #[test]
+    fn a_url_off_the_store_is_refused_before_any_fetch() {
+        let srv = Store::start(vec![("/api/files/a.wav".into(), probe_wav())]);
+        for (src, dst) in [
+            ("http://evil.example/api/files/a.wav".to_string(), srv.url("/api/files/b.wav")),
+            (srv.url("/api/files/a.wav"), "http://evil.example/api/files/b.wav".to_string()),
+            (srv.url("/api/db/query"), srv.url("/api/files/b.wav")),
+            (srv.url("/api/files/../db/x.wav"), srv.url("/api/files/b.wav")),
+        ] {
+            let out = handle_job_with(&job(json!({"job_id": "r", "source_url": src, "result_url": dst})), LIMITS, &srv.store());
+            assert_eq!(out["ok"], false, "{out}");
+        }
+        assert!(srv.put.lock().unwrap().is_empty());
+        let out = handle_job_with(&job(json!({"job_id": "r", "source_url": srv.url("/api/files/a.wav")})), LIMITS, &srv.store());
+        assert_eq!(out["ok"], false, "no result_url");
+        assert!(out["error"].as_str().unwrap().contains("result_url"));
+    }
+
+    #[test]
+    fn a_missing_or_oversized_source_is_an_error_answer() {
+        let srv = Store::start(vec![("/api/files/big.wav".into(), vec![0u8; 4096])]);
+        let small = Limits { max_job_bytes: 1024, timeout: Duration::from_secs(10) };
+        let out = handle_job_with(&job(json!({"job_id": "m", "source_url": srv.url("/api/files/none.wav"),
+            "result_url": srv.url("/api/files/o.wav")})), small, &srv.store());
+        assert_eq!(out["ok"], false);
+        assert!(out["error"].as_str().unwrap().contains("404"), "{out}");
+        let out = handle_job_with(&job(json!({"job_id": "b", "source_url": srv.url("/api/files/big.wav"),
+            "result_url": srv.url("/api/files/o.wav")})), small, &srv.store());
+        assert_eq!(out["ok"], false);
+        assert!(out["error"].as_str().unwrap().contains("at most 1024"), "{out}");
     }
 }

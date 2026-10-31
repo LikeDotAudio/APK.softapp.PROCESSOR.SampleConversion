@@ -71,17 +71,29 @@ The converter answers jobs on the bus (LOOSE-workers-convert-rest). A client sub
 `APK.audio/System/Protocols/sample_conversion/outgoing/job`:
 
 ```json
-{"job_id": "<yours>", "filename": "kick.aif", "content_b64": "<the file's bytes>",
+{"job_id": "<yours>",
+ "source_url": "/api/files/sample_conversion/<job_id>/kick.aif",
+ "result_url": "/api/files/sample_conversion/<job_id>/kick.flac",
  "target_format": "FLAC", "target_channels": "Mono", "target_sample_rate": "48000",
  "target_bit_depth": "16", "metadata": {"artist": "APK"}}
 ```
+
+**The audio goes by URL, not over the bus** (owner's decision 2026-10-30, `SRC/src/file_store.rs`):
+the worker GETs `source_url` from the Storage-Portal file store, converts, PUTs the result to
+`result_url` and answers `result: {filename, format, bytes, url}`. A bare path is resolved against
+the first `file_store_origins` origin in `SRC/config.ini` (in-network `http://Storage-Portal`), so a
+browser names the file it uploaded through its own origin; any URL outside those origins and
+`file_store_path` (`/api/files/`) — another host, `..`, a query — is refused before anything is
+fetched. **Deprecated for one release:** `filename` + `content_b64` in place of the two URLs still
+works; its answer carries the file as `result.content_b64` and says `result.deprecated`. The file
+store routes themselves are Storage-Portal's (DATABASE.server.SQL) to add — not there yet.
 
 The target fields are the manifest's, checked against the values the CLI knows (anything else is
 refused, so no field reaches ffmpeg as an option). The job never names a path: the file is staged
 in the container's `/tmp` tmpfs and removed before the answer. ffmpeg is run with the CLI's own
 `ffmpeg_args`, plus `-protocol_whitelist file -f <demuxer>` in front of `-i`, the demuxer forced
 from the file's extension (wav, aiff, flac, mp3, ogg, m4a, caf, w64 — nothing else is read). The
-answer carries the same `job_id`, `ok`, and `result: {filename, format, bytes, content_b64}`.
+answer carries `schema: 2`, the same `job_id`, `ok`, and `result: {filename, format, bytes, url}`.
 Limits are in `SRC/config.ini`: 32 MiB in, 120 s of ffmpeg. Measured 2026-10-30: a 1 s mono WAV
 asked for as 48 kHz 24-bit stereo FLAC with an `artist` tag came back as exactly that (ffprobe).
 

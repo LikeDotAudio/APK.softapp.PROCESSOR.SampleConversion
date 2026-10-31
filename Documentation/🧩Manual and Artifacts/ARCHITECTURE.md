@@ -39,6 +39,9 @@ most), stages it as `in.<ext>` in a directory of the job's own in the temp dir, 
 `ffmpeg_args` with `-protocol_whitelist file -f <demuxer>` in front of `-i` (the demuxer forced by
 extension, so no playlist or concat demuxer is reachable), runs ffmpeg with a 120 s deadline,
 and answers on `…/incoming/result` with `{filename, format, bytes, content_b64}`. The directory
-is removed before the answer. `apk-plugin-runner` adds the retained `incoming/api` description,
+is removed before the answer. The job runs on a thread of its own (`JobLane`), so the MQTT event loop keeps
+pinging through a long job and the broker never drops the session mid-job; up to `JOB_QUEUE` (4)
+jobs wait behind the running one, and a job past that is answered at once with `ok: false`
+(busy) under its own `job_id`. `apk-plugin-runner` adds the retained `incoming/api` description,
 the config, the will and the self test (`SRC/src/self_test.rs`: an in-memory WAV must come back
 as a FLAC stream). The pod is `PODS/POD.workers`.

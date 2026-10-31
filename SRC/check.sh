@@ -5,8 +5,7 @@
 # — the root CI verifies nothing on purpose, so this is what runs before a push).
 #   bash SRC/check.sh
 # The worker (SRC/) and the converter library + CLI (SRC/conversion/), one
-# workspace. From SRC/ itself: cargo finds .cargo/config.toml (the local SDK
-# patch) from the working directory. The ffmpeg round-trip tests skip when
+# workspace, against sdk-v0.6 as pinned in Cargo.lock. The ffmpeg round-trip tests skip when
 # ffmpeg is not on PATH.
 set -euo pipefail
 cd "$(dirname "$0")"

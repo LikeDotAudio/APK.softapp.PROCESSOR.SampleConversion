@@ -19,7 +19,7 @@ library runs in one image, the worker:
 
 | What | Built by | Lands |
 |---|---|---|
-| `SRC/` (worker + `conversion/`) | `Docker/Dockerfile`, context the repo root (SDK by tag `sdk-v0.5`, patched with `--config` to the checkout's runner and contracts); `cargo build --release --locked`; the runtime stage installs Debian's `ffmpeg` | the **Worker-SAMPLE_CONVERSION** container (`worker-sample-conversion:local`, project `workers`, no port); after an edit, `docker compose -f PODS/POD.workers/Docker/docker-compose.yml up -d --build sample-conversion` |
+| `SRC/` (worker + `conversion/`) | `Docker/Dockerfile`, context this repository's `SRC/` (SDK tag and pinned git sources in Cargo.lock; nothing from the monorepo); `cargo build --release --locked`; the runtime stage installs Debian's `ffmpeg` | the **Worker-SAMPLE_CONVERSION** container (`worker-sample-conversion:local`, project `workers`, no port); after an edit, `docker compose -f PODS/POD.workers/Docker/docker-compose.yml up -d --build sample-conversion` |
 
 The files themselves:
 
@@ -44,3 +44,4 @@ The files themselves:
 - **Versioned answer + contract test (item 3)** — every answer carries `schema: 1` (`SCHEMA`); `the_answer_shape_is_pinned` holds the document and `result` keys.
 - **One local check (item 2)** — `SRC/check.sh` runs `cargo test --workspace --locked` (worker 10, library 4); the root CI verifies nothing on purpose.
 - **Health probe from the runner, not its source file** — `SRC/src/bin/apk-plugin-health.rs` is one line over `apk_plugin_runner::health_check()` (W02 foundation); the `[[bin]]` that compiled DISCOVERY.Engine's `RUNNER/src/bin/apk-plugin-health.rs` by path is gone. Verified by `bash SRC/check.sh` and `docker build`.
+- **The image builds from this repository alone** — `Docker/Dockerfile` copies only `SRC/` (compose `context: ../SRC`); the COPYs of `contracts/` and DISCOVERY.Engine's runner and every `--config patch` are gone. `SRC/Cargo.toml` takes runner and contracts by SDK tag (`sdk-v0.7` after the coordinator's repin; jobs arrived in `sdk-v0.6`); Cargo.lock now records those GitHub sources (no local patch). Verified by a compose build of `Docker/Dockerfile` with context `SRC/` and `cargo test --workspace` against GitHub.

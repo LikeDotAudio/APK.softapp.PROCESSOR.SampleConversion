@@ -20,11 +20,10 @@ name: workers
 services:
   sample-conversion:
     build:
-      # The repo root, counted from THIS file's real path (PODS/README.md
-      # rule 2): Docker → PROCESSOR.SampleConversion → PROCESSOR → Softapps →
-      # POD.THIN → PODS → root.
-      context: "../../../../../.."
-      dockerfile: "PODS/POD.THIN/Softapps/PROCESSOR/PROCESSOR.SampleConversion/Docker/Dockerfile"
+      # This repository's SRC/ (2026-10-30 audit): the crate's dependencies are
+      # pinned git sources, so the image needs nothing else from the monorepo.
+      context: "../SRC"
+      dockerfile: "../Docker/Dockerfile"
     image: worker-sample-conversion:local
     container_name: Worker-SAMPLE_CONVERSION
     restart: unless-stopped

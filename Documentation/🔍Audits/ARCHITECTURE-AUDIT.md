@@ -9,8 +9,7 @@ Audio file conversion via ffmpeg (channels, soxr resampling, FLAC / PCM, tags). 
 ## Context map
 | Talks to | How (topic / endpoint / file / import) | Relationship |
 |---|---|---|
-| APK.plugin.SDK (`apk-plugin-runner`, `apkaudio-contracts`) | Cargo `tag = "sdk-v0.5"`, patched to the checkout locally and in the Dockerfile; job loop `apk_plugin_runner::jobs::JobWorker` | Conformist, by version |
-| Monorepo root | compose `build.context: "../../../../../.."` (the SDK patch needs the checkout's runner/contracts) | build coupling, until the next SDK tag |
+| APK.plugin.SDK (`apk-plugin-runner`, `apkaudio-contracts`) | Cargo `tag = "sdk-v0.7"`, pinned in Cargo.lock; job loop `apk_plugin_runner::jobs::JobWorker` | Conformist, by version |
 | Broker network | `networks.bus: external, name: apk-audio_default` | house pattern (broker brought up first, protected) |
 | MQTT clients (Scanalyzer ⚙ Convert) | `…/sample_conversion/outgoing/job` → `…/incoming/result` (`schema: 1`), base64 audio in and out | Published Language (versioned JSON) |
 | ffmpeg | `Command::new("ffmpeg")` with `guarded_args` | Anti-Corruption Layer |
@@ -19,7 +18,7 @@ Audio file conversion via ffmpeg (channels, soxr resampling, FLAC / PCM, tags). 
 ## Scorecard
 | Category | Score (0–3) | Finding |
 |---|---|---|
-| Coupling & Cohesion | 2 | SDK by tag, one workspace under `SRC/`, the image context is the repo root until an SDK tag carries `jobs` |
+| Coupling & Cohesion | 3 | Builds from its own repository: SDK by tag and pinned git revs in Cargo.lock, image context `SRC/`; no other repository's file compiled or copied |
 | Boundary Integrity | 2 | ffmpeg behind `guarded_args`; whole audio files still travel over MQTT as base64 |
 | Duplication Control | 3 | One library for CLI and worker; one lock; the job loop is the runner's |
 | Testing & Contracts | 3 | `SRC/check.sh`; answer shape pinned with `schema` |
@@ -27,7 +26,6 @@ Audio file conversion via ffmpeg (channels, soxr resampling, FLAC / PCM, tags). 
 Score key: 3 meets the standard · 2 minor gaps · 1 significant gaps · 0 absent / violated.
 
 ## Findings
-1. **Image builds from the monorepo root.** Needs owner: publish an SDK tag carrying `apk_plugin_runner::jobs`; the COPYs of contracts/runner and the `--config` patches then go.
-2. **Good — hardened worker.** `cap_drop: [ALL]`, `no-new-privileges`, `read_only`, tmpfs `/tmp`, non-root user, healthcheck via `apk-plugin-health`.
-3. **Good — bad jobs are answered.** `handle_job` returns a failure document instead of dropping; limits come from `config.ini`.
-4. **Bulk data on the bus.** `content_b64` in and out; a 32 MiB job is ~43 MiB of base64 through the broker each way. Needs owner: a file store both the caller (SCANALYZER Web_Front, not this repo) and the worker can reach; the job would then carry a reference.
+1. **Good — hardened worker.** `cap_drop: [ALL]`, `no-new-privileges`, `read_only`, tmpfs `/tmp`, non-root user, healthcheck via `apk-plugin-health`.
+2. **Good — bad jobs are answered.** `handle_job` returns a failure document instead of dropping; limits come from `config.ini`.
+3. **Bulk data on the bus.** `content_b64` in and out; a 32 MiB job is ~43 MiB of base64 through the broker each way. Needs owner: a file store both the caller (SCANALYZER Web_Front, not this repo) and the worker can reach; the job would then carry a reference.

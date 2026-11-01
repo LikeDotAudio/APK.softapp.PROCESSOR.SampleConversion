@@ -341,7 +341,11 @@ pub fn run_job_agent(host: &str, port: u16) {
     // In: base64 audio, a third larger than the file. Out: the converted file,
     // which 32-bit float can make twice the input — so the ceiling is sized for that.
     let ceiling = limits.max_job_bytes * 2 / 3 * 4 + 64 * 1024;
-    apk_plugin_runner::jobs::JobWorker::new(MODULE, TOOL, move |payload: &[u8]| handle_job_with(payload, limits, &store))
+    apk_plugin_runner::jobs::JobWorker::new(MODULE, TOOL, move |payload: &[u8]| {
+        // One job taken off outgoing/job and run: this worker's packet (ROAD-3472).
+        apk_plugin_runner::loopback::packet_received();
+        handle_job_with(payload, limits, &store)
+    })
         .max_packet(ceiling)
         .describe(|a| format!("ok={} {} bytes ({} ms) {}", a["ok"], a["result"]["bytes"], a["elapsed_ms"], a["error"]))
         .run(host, port);
@@ -350,6 +354,19 @@ pub fn run_job_agent(host: &str, port: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The manifest the binary compiles in parses, declares the loopback port
+    /// and lists every key of config.ini's [sample_conversion] that code reads (ROAD-3472).
+    #[test]
+    fn the_compiled_in_manifest_parses_and_reads_every_config_key() {
+        let manifest = apkaudio_contracts::embedded_manifest!().expect("agent.toml parses");
+        assert_eq!(manifest.name, MODULE);
+        assert_eq!(manifest.kind, "worker");
+        assert_eq!(manifest.telemetry_port, 8230);
+        let config = apk_plugin_runner::ini_to_json(CONFIG_INI);
+        let keys: Vec<&str> = config[MODULE].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(manifest.unread_config_keys(keys), Some(0), "a [sample_conversion] key nothing reads");
+    }
     use apkaudio_contracts::baremetal_io;
 
     const LIMITS: Limits = Limits { max_job_bytes: 1 << 22, timeout: Duration::from_secs(60) };

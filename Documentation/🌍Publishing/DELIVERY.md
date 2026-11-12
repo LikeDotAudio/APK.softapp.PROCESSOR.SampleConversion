@@ -54,6 +54,8 @@ The files themselves:
 From this repository's own commits (the commit message is the record):
 
 - pin sdk-v2.4 (ROAD-3731: contracts 2.4.0 published) (`c95c08b`)
+- wiki: lanes, README and smoke result refreshed (wiki.py + smoke.py) (`220e715`)
+- docs(smoke): pass — results in the wiki (`e89b806`)
 
 ## Releases
 - **Released `2.0.0`, tag `v2.0.0`** (2026-11-01, ROAD-3452, the owner's V2) — on `sdk-v2.0` (contracts 2.0.0); every manifest says 2.0.0; GitHub release `v2.0.0`.

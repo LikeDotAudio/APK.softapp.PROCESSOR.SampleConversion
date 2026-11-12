@@ -49,5 +49,11 @@ The files themselves:
 - **Audio by URL, worker side (owner's decision)** — `SRC/src/file_store.rs`: a job names `source_url` + `result_url` on the Storage-Portal file store (paths preferred, resolved against `file_store_origins` = `http://Storage-Portal`, under `file_store_path` = `/api/files/`, both in `SRC/config.ini`); the worker GETs, converts, PUTs and answers `result.url` — no audio on the bus. Any other host, `..`, query or missing `result_url` is refused before a fetch; a source over `max_job_bytes` is refused while reading. Inline `content_b64` stays for one release as a deprecated fallback (`result.deprecated`). `schema` 1 → 2. HTTP by `ureq` 2.12 (rustls, no redirects). 15 worker tests (a local HTTP store: fetch→convert→PUT, path form, refusals, 404, oversize). The Storage-Portal routes and the caller's switch are handoffs (DATABASE.server.SQL, SCANALYZER.Like.audio).
 - **SDK `sdk-v0.9`** (PLAN-3432.01) — `SRC/Cargo.toml` takes the SDK at `tag = "sdk-v0.9"`; `SRC/Cargo.lock` re-resolved minimally against GitHub. Verified 2026-10-31: the tree alone (`git archive`, no `.cargo` patch) against GitHub, `cargo test --workspace --locked` in `SRC` — 19 pass; one `apkaudio-contracts` in the lock.
 
+## Delivered 2026-11-11 – 2026-11-12
+
+From this repository's own commits (the commit message is the record):
+
+- pin sdk-v2.4 (ROAD-3731: contracts 2.4.0 published) (`c95c08b`)
+
 ## Releases
 - **Released `2.0.0`, tag `v2.0.0`** (2026-11-01, ROAD-3452, the owner's V2) — on `sdk-v2.0` (contracts 2.0.0); every manifest says 2.0.0; GitHub release `v2.0.0`.

@@ -4,12 +4,14 @@ Is `PROCESSOR.SampleConversion` deployed? Written by `.apk.scripts/smoke.py` fro
 
 ← [Wiki home](../README.md)
 
-**✅ PASS** — 1/1 checks, since 2026-10-30 12:51 EDT
+**❌ FAIL** — 2/3 checks, since 2026-11-12 00:16 EST
 
 | Check | Target | Result | Detail |
 |---|---|---|---|
-| pushed | [APK.softapp.PROCESSOR.SampleConversion](https://github.com/LikeDotAudio/APK.softapp.PROCESSOR.SampleConversion.git) | ✅ | HEAD is on origin |
+| pushed | [APK.softapp.PROCESSOR.SampleConversion](https://github.com/LikeDotAudio/APK.softapp.PROCESSOR.SampleConversion.git) | ❌ | 1 commit(s) not pushed |
+| container | `Worker-SAMPLE_CONVERSION` | ✅ | running, healthy |
+| web | [SRC/Cargo.toml](https://apk.audio/APK%3ASoftapps/PROCESSOR/PROCESSOR.SampleConversion/SRC/Cargo.toml) | ✅ | HTTP 200 |
 
 Re-run: `python3 .apk.scripts/smoke.py PODS/POD.THIN/Softapps/PROCESSOR/PROCESSOR.SampleConversion`
 
-<!-- smoke:sig 35157af4945f since 2026-10-30 12:51 EDT -->
+<!-- smoke:sig 8440602cb138 since 2026-11-12 00:16 EST -->

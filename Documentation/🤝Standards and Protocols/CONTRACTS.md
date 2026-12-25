@@ -39,3 +39,18 @@ Environment: `MQTT_HOST`, `MQTT_PORT`, `APK_MQTT_USERNAME`, `APK_MQTT_PASSWORD`,
 
 ## Dependencies
 `apk-plugin-runner` and `apkaudio-contracts` by tag `sdk-v2.5` (`SRC/Cargo.toml:35-36`).
+
+## File store calls
+| Call | Use | Kept at |
+|---|---|---|
+| `GET <source_url>` | fetch the source; refused above `max_job_bytes` | `SRC/src/file_store.rs:92` |
+| `PUT <result_url>` | store the result with its content type | `SRC/src/file_store.rs:109` |
+
+## Manifest, health and check
+`display.json`: `id` `SampleConversion_Engine`, `kind` `rust`, `entry` `SRC/Cargo.toml`, `topic` `APK.audio/Gui/Display/SampleConversion_Engine`, `requires` plugin `sample_conversion` and service `broker`.
+
+The container health check is `apk-plugin-health` (`Docker/docker-compose.yml`). The container joins the networks `workers` and `apk-audio_default`. `APK_WORKER_MQTT_HOST` and `APK_WORKER_MQTT_PORT` set the broker that compose gives to the worker.
+
+`bash SRC/check.sh` runs `cargo test --workspace --locked`. It is the check before a push.
+
+The worker also sends `APK.audio/System/Log/sample_conversion/{level}` and retained `APK.audio/System/Problems/sample_conversion/{key}` through `apk-plugin-runner`.

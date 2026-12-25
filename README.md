@@ -86,7 +86,7 @@ browser names the file it uploaded through its own origin; any URL outside those
 `file_store_path` (`/api/files/`) — another host, `..`, a query — is refused before anything is
 fetched. **Deprecated for one release:** `filename` + `content_b64` in place of the two URLs still
 works; its answer carries the file as `result.content_b64` and says `result.deprecated`. The file
-store routes themselves are Storage-Portal's (DATABASE.server.SQL) to add — not there yet.
+store routes themselves are Storage-Portal's (`DATABASE.server.SQL` `nginx.conf`, `/api/files/`).
 
 The target fields are the manifest's, checked against the values the CLI knows (anything else is
 refused, so no field reaches ffmpeg as an option). The job never names a path: the file is staged
@@ -136,3 +136,10 @@ Plans for this app live only in the monorepo roadmap: `Documentation/🛣Roadmap
 <!-- wiki:smoke -->
 **Smoke test** — ✅ PASS 2/2 since 2026-11-12 00:40 EST — [results](Documentation/%F0%9F%A7%A9Manual%20and%20Artifacts/SMOKE.md)
 <!-- /wiki:smoke -->
+
+## Documentation
+
+- [Manual](Documentation/🧩Manual%20and%20Artifacts/MANUAL.md)
+- [Contracts](Documentation/🤝Standards%20and%20Protocols/CONTRACTS.md)
+- [Character](Documentation/🏛Philosophy/CHARACTER.md)
+- [Development ideas](Documentation/💡Notes%20and%20Ideas/DEVELOPMENT-IDEAS.md)

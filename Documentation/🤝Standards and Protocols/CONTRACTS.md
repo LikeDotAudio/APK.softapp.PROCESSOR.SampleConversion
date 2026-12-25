@@ -1,0 +1,41 @@
+# Contracts: PROCESSOR.SampleConversion
+
+## CLI
+`Sample_Conversion_rs <manifest.json>`: a JSON array of `Job`. Exit 1 when the manifest is missing or invalid.
+Standard output is JSON lines: `start` (with `total`), one per job, `complete`.
+
+`Job` (`SRC/conversion/src/lib.rs:17`): `source_path`, `target_path`, `target_format`, `target_channels`,
+`target_sample_rate`, optional `target_bit_depth`, `metadata` map.
+`ffmpeg_args(job)` (line 34): FLAC or PCM codec; `aresample=resampler=soxr` when the rate changes; default 24-bit PCM.
+
+## Bus
+| Direction | Topic | Retained |
+|---|---|---|
+| In | `APK.audio/System/Protocols/sample_conversion/outgoing/job` | no |
+| Out | `APK.audio/System/Protocols/sample_conversion/incoming/result` | no |
+| Out | `…/incoming/api`, config, state, will (`apk-plugin-runner`) | as the runner sets them |
+
+Job: `{job_id, source_url, result_url, filename?, target_format, target_channels, target_sample_rate, target_bit_depth, metadata}`.
+Deprecated for one release: `filename` + `content_b64`.
+Answer: `{schema: 2, job_id, tool: "PROCESSOR.SampleConversion", ok, result: {filename, format, bytes, url}, error, elapsed_ms}`
+(`SRC/src/lib.rs:45-57`).
+
+## Accepted values
+Format `WAV|FLAC`; channels `Mono|Stereo|Preserve`; rate 8000..384000 or `Preserve`; depth `16|24|32f|Preserve`;
+metadata keys letters, digits and `_` (`SRC/src/lib.rs:104`, `handle_job_with` at 139).
+
+## File store
+`SRC/src/file_store.rs`: allowed origins `http://Storage-Portal`, path `/api/files/`; no redirects (line 88);
+any other host, `..` or query is refused. Route `/api/files/` is served by `DATABASE.server.SQL` `nginx.conf`.
+
+## Safety
+`guarded_args` puts `-protocol_whitelist file -f <demuxer>` before `-i` (`SRC/src/lib.rs:251`).
+
+## Config and deploy
+`SRC/config.ini` `[sample_conversion]`: `raise`, `enabled`, `max_job_bytes` (33554432), `timeout_s` (120),
+`file_store_origins`, `file_store_path`. `SRC/agent.toml`: telemetry on 127.0.0.1:8230, `APK_TELEMETRY_PORT`.
+Container `Worker-SAMPLE_CONVERSION`: no port, read-only root, all capabilities dropped, `/tmp` tmpfs 96 MB.
+Environment: `MQTT_HOST`, `MQTT_PORT`, `APK_MQTT_USERNAME`, `APK_MQTT_PASSWORD`, `APK_NODE`, `APK_IMAGE_REV`, `APK_POD`.
+
+## Dependencies
+`apk-plugin-runner` and `apkaudio-contracts` by tag `sdk-v2.5` (`SRC/Cargo.toml:35-36`).

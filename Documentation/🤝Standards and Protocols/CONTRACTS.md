@@ -64,3 +64,34 @@ The source holds these names. Each one is not a contract, for the reason given.
 | `/api/files/sc/j1/tone` | `SRC/src/lib.rs:598` | test value: a file of the unit test store (`tone.wav`); instance of the path `/api/files/…` |
 | `/api/files/big` | `SRC/src/lib.rs:636` | test value: a file of the unit test store; instance of the path `/api/files/…` (the source adds `.wav`) |
 | `/api/files/none` | `SRC/src/lib.rs:638` | test value: a file of the unit test store; instance of the path `/api/files/…` (the source adds `.wav`) |
+
+## Job rules
+| Contract | Value | Kept at |
+|---|---|---|
+| `job_id` | A non-empty string; else the answer has `job_id: null` and `ok: false` | `SRC/src/lib.rs:146-149` |
+| `filename` | From the job, else the last segment of `source_url`; its extension picks the demuxer | `SRC/src/lib.rs:167-175` |
+| Input extensions | `wav`, `wave`, `w64`, `aif`, `aiff`, `aifc`, `flac`, `mp3`, `ogg`, `oga`, `opus`, `m4a`, `mp4`, `mov`, `alac`, `caf` | `SRC/src/lib.rs:88-100` |
+| Field defaults | `WAV`, `Preserve`, `Preserve`, `Preserve` | `SRC/src/lib.rs:177-182` |
+| Result name | The source stem plus `.wav` or `.flac` | `SRC/src/lib.rs:233-234` |
+| Store PUT type | `audio/flac` or `audio/wav` | `SRC/src/lib.rs:236` |
+| Deprecated answer | `result: {filename, format, bytes, content_b64, deprecated}` | `SRC/src/lib.rs:240-246` |
+| Packet ceiling | `max_job_bytes * 2/3 * 4 + 65536` bytes | `SRC/src/lib.rs:343,349` |
+| Queue | The runner answers `busy` (without `schema`) past four waiting jobs | `SRC/src/lib.rs:55-56,334-336` |
+| Bare path | A URL that starts with `/` is resolved against the first origin | `SRC/src/file_store.rs:62-67` |
+| Refused URL forms | Path with `..`, `?`, `#` or a backslash | `SRC/src/file_store.rs:81-83` |
+
+## Self test and telemetry
+| Contract | Value | Kept at |
+|---|---|---|
+| Self test | The runner answers `outgoing/selftest_run`; checks `landing_spots_build`, `config_section_still_names_this_module`, `a_job_round_trips_through_ffmpeg`, all `Depth::Own` | `SRC/src/self_test.rs:12,182-203` |
+| Telemetry | `GET /status`, `GET /telemetry` on `127.0.0.1:8230`; `APK_TELEMETRY_PORT` moves it, `0` turns it off | `SRC/agent.toml:15-21` |
+
+## Library API
+| Crate | Public items | Kept at |
+|---|---|---|
+| `sample_conversion` | `Job`, `ffmpeg_args`, `status`, `run_job` | `SRC/conversion/src/lib.rs:17,34,82,89` |
+| `apk_worker_sample_conversion` | `MODULE`, `TOOL`, `SCHEMA`, `Limits`, `handle_job`, `handle_job_with`, `guarded_args`, `probe_wav`, `run_job_agent`, `file_store::FileStore`, `self_test::{self_test, self_test_json}` | `SRC/src/lib.rs:45-338`, `SRC/src/file_store.rs:32`, `SRC/src/self_test.rs:182,235` |
+
+## Audit coverage
+Read in full: `README.md`, `display.json`, `Docker/Dockerfile`, `Docker/docker-compose.yml`, `SRC/Cargo.toml`, `SRC/agent.toml`, `SRC/check.sh`, `SRC/config.ini`, `SRC/conversion/Cargo.toml`, `SRC/conversion/src/lib.rs`, `SRC/conversion/src/main.rs`, `SRC/src/lib.rs`, `SRC/src/file_store.rs`, `SRC/src/self_test.rs`, `SRC/src/bin/apk-worker-sample-conversion.rs`, `SRC/src/bin/apk-plugin-health.rs`.
+Not read: `SRC/Cargo.lock` (lock file), `Documentation/` other than this file. The `apk-plugin-runner` crate is outside this repo and was not read; topics it owns are stated from this repo's own comments.

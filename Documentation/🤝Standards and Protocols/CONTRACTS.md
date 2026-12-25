@@ -54,3 +54,13 @@ The container health check is `apk-plugin-health` (`Docker/docker-compose.yml`).
 `bash SRC/check.sh` runs `cargo test --workspace --locked`. It is the check before a push.
 
 The worker also sends `APK.audio/System/Log/sample_conversion/{level}` and retained `APK.audio/System/Problems/sample_conversion/{key}` through `apk-plugin-runner`.
+
+## Names in the source that are not contracts
+
+The source holds these names. Each one is not a contract, for the reason given.
+
+| Name | File and line | Why |
+|---|---|---|
+| `/api/files/sc/j1/tone` | `SRC/src/lib.rs:598` | test value: a file of the unit test store (`tone.wav`); instance of the path `/api/files/…` |
+| `/api/files/big` | `SRC/src/lib.rs:636` | test value: a file of the unit test store; instance of the path `/api/files/…` (the source adds `.wav`) |
+| `/api/files/none` | `SRC/src/lib.rs:638` | test value: a file of the unit test store; instance of the path `/api/files/…` (the source adds `.wav`) |
